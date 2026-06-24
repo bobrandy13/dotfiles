@@ -88,6 +88,9 @@ P.S. You can delete this when you're done too. It's your config now! :)
 -- SECTION 1: OPTIONS
 -- Core Neovim settings, leaders, options, basic keymaps, basic autocmds
 -- ============================================================
+vim.g.loaded_netrw = 1
+vim.g.loaded_netrwPlugin = 1
+
 do
   -- Enable faster startup by caching compiled Lua modules
   vim.loader.enable()
@@ -97,6 +100,11 @@ do
   --  NOTE: Must happen before plugins are loaded (otherwise wrong leader will be used)
   vim.g.mapleader = ' '
   vim.g.maplocalleader = ' '
+
+  -- Swap ; and : in normal mode so `;` opens the command-line and `:` repeats last f/t
+  -- Normal-mode only to preserve visual-mode `:` behavior (range commands)
+  vim.keymap.set('n', ';', ':', { noremap = true, desc = 'Swap ; to enter command-line' })
+  vim.keymap.set('n', ':', ';', { noremap = true, desc = 'Swap : to repeat last f/t' })
 
   -- Set to true if you have a Nerd Font installed and selected in the terminal
   vim.g.have_nerd_font = false
@@ -210,6 +218,7 @@ do
   }
 
   vim.keymap.set('n', '<leader>q', vim.diagnostic.setloclist, { desc = 'Open diagnostic [Q]uickfix list' })
+  vim.keymap.set({ 'n', 'v' }, '<leader>ca', vim.lsp.buf.code_action, { desc = '[C]ode [A]ction' })
 
   -- Exit terminal mode in the builtin terminal with a shortcut that is a bit easier
   -- for people to discover. Otherwise, you normally need to press <C-\><C-n>, which
@@ -218,6 +227,7 @@ do
   -- NOTE: This won't work in all terminal emulators/tmux/etc. Try your own mapping
   -- or just use <C-\><C-n> to exit terminal mode
   vim.keymap.set('t', '<Esc><Esc>', '<C-\\><C-n>', { desc = 'Exit terminal mode' })
+  vim.keymap.set('n', '<leader>tt', '<Cmd>terminal<CR>', { desc = 'Open terminal' })
 
   -- TIP: Disable arrow keys in normal mode
   -- vim.keymap.set('n', '<left>', '<cmd>echo "Use h to move!!"<CR>')
@@ -346,6 +356,29 @@ do
   vim.pack.add { gh 'NMAC427/guess-indent.nvim' }
   require('guess-indent').setup {}
 
+  vim.pack.add { gh 'nvim-tree/nvim-tree.lua' }
+  require('nvim-tree').setup {
+    view = {
+      width = 40,
+    },
+  }
+  vim.keymap.set('n', '<leader>e', '<Cmd>NvimTreeToggle<CR>', { desc = 'Toggle file explorer' })
+  vim.api.nvim_create_user_command('RevealFile', function()
+    require('nvim-tree.api').tree.find_file {
+      open = true,
+      focus = true,
+    }
+  end, { desc = 'Reveal current file in the file explorer' })
+  vim.keymap.set('n', '<leader>E', '<Cmd>RevealFile<CR>', { desc = 'Reveal current file in explorer' })
+
+  vim.pack.add { gh 'NeogitOrg/neogit' }
+  require('neogit').setup {
+    integrations = {
+      telescope = true,
+    },
+  }
+  vim.keymap.set('n', '<leader>gg', '<Cmd>Neogit<CR>', { desc = 'Open Neogit' })
+
   -- Here is a more advanced configuration example that passes options to `gitsigns.nvim`
   --
   -- See `:help gitsigns` to understand what each configuration key does.
@@ -382,7 +415,7 @@ do
   -- change the command under that to load whatever the name of that colorscheme is.
   --
   -- If you want to see what colorschemes are already installed, you can use `:Telescope colorscheme`.
-  vim.pack.add { gh 'folke/tokyonight.nvim' }
+  vim.pack.add { gh 'folke/tokyonight.nvim', gh 'nyoom-engineering/oxocarbon.nvim', gh 'sainnhe/edge' }
   ---@diagnostic disable-next-line: missing-fields
   require('tokyonight').setup {
     styles = {
@@ -393,7 +426,7 @@ do
   -- Load the colorscheme here.
   -- Like many other themes, this one has different styles, and you could load
   -- any other, such as 'tokyonight-storm', 'tokyonight-moon', or 'tokyonight-day'.
-  vim.cmd.colorscheme 'tokyonight-night'
+  vim.cmd.colorscheme 'oxocarbon'
 
   -- Highlight todo, notes, etc in comments
   vim.pack.add { gh 'folke/todo-comments.nvim' }
@@ -481,7 +514,7 @@ do
   ---@type (string|vim.pack.Spec)[]
   local telescope_plugins = {
     gh 'nvim-lua/plenary.nvim',
-    gh 'nvim-telescope/telescope.nvim',
+    { src = gh 'nvim-telescope/telescope.nvim', version = 'master' },
     gh 'nvim-telescope/telescope-ui-select.nvim',
   }
   if vim.fn.executable 'make' == 1 then table.insert(telescope_plugins, gh 'nvim-telescope/telescope-fzf-native.nvim') end
@@ -692,7 +725,20 @@ do
   --  See `:help lsp-config` for information about keys and how to configure
   ---@type table<string, vim.lsp.Config>
   local servers = {
-    -- clangd = {},
+    clangd = {
+      cmd = {
+        'clangd',
+        '--query-driver=/usr/bin/g++,/usr/bin/clang++',
+      },
+      init_options = {
+        -- Used when a project does not provide compile_commands.json.
+        -- /usr/local/include contains the local bits/stdc++.h compatibility header.
+        fallbackFlags = {
+          '-std=c++17',
+          '-I/usr/local/include',
+        },
+      },
+    },
     -- gopls = {},
     -- pyright = {},
     -- rust_analyzer = {},
@@ -702,8 +748,6 @@ do
     --
     -- But for many setups, the LSP (`ts_ls`) will work just fine
     -- ts_ls = {},
-
-    stylua = {}, -- Used to format Lua code
 
     -- Special Lua Config, as recommended by neovim help docs
     lua_ls = {
@@ -764,10 +808,20 @@ do
 
   require('mason-tool-installer').setup { ensure_installed = ensure_installed }
 
+  -- Setup LSP servers using vim.lsp.config (preferred API)
+  local capabilities = vim.lsp.protocol.make_client_capabilities()
+  local ok_cmp, cmp_nvim_lsp = pcall(require, 'cmp_nvim_lsp')
+  if ok_cmp and cmp_nvim_lsp.default_capabilities then
+    capabilities = cmp_nvim_lsp.default_capabilities(capabilities)
+  end
+
   for name, server in pairs(servers) do
+    server = server or {}
+    server.capabilities = vim.tbl_deep_extend('force', server.capabilities or {}, capabilities)
     vim.lsp.config(name, server)
     vim.lsp.enable(name)
   end
+
 end
 
 -- ============================================================
@@ -777,9 +831,39 @@ end
 do
   -- [[ Formatting ]]
   vim.pack.add { gh 'stevearc/conform.nvim' }
+
+  local os161_root = vim.fs.normalize '/Users/kevinhuang/cs3231/asst1-src'
+  local function is_os161_c_buffer(bufnr)
+    local path = vim.fs.normalize(vim.api.nvim_buf_get_name(bufnr))
+    local filetype = vim.bo[bufnr].filetype
+    return (filetype == 'c' or filetype == 'cpp') and (path == os161_root or vim.startswith(path, os161_root .. '/'))
+  end
+
+  local function set_os161_indent(bufnr)
+    if not is_os161_c_buffer(bufnr) then return end
+    vim.bo[bufnr].expandtab = false
+    vim.bo[bufnr].tabstop = 8
+    vim.bo[bufnr].shiftwidth = 8
+    vim.bo[bufnr].softtabstop = 0
+    vim.bo[bufnr].autoindent = true
+    vim.bo[bufnr].cindent = true
+  end
+
+  vim.api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile' }, {
+    callback = function(args) set_os161_indent(args.buf) end,
+    desc = 'Use OS/161 indentation in the CS3231 assignment repository',
+  })
+
   require('conform').setup {
     notify_on_error = false,
     format_on_save = function(bufnr)
+      if is_os161_c_buffer(bufnr) then
+        set_os161_indent(bufnr)
+        -- The repository uses a legacy OS/161 style that clangd rewrites.
+        -- Keep editor indentation enabled, but do not format the whole file.
+        return nil
+      end
+
       -- You can specify filetypes to autoformat on save here:
       local enabled_filetypes = {
         -- lua = true,
@@ -903,10 +987,6 @@ do
   -- NOTE: You can also specify a branch or a specific commit
   vim.pack.add { { src = gh 'nvim-treesitter/nvim-treesitter', version = 'main' } }
 
-  -- Ensure basic parsers are installed
-  local parsers = { 'bash', 'c', 'diff', 'html', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'query', 'vim', 'vimdoc' }
-  require('nvim-treesitter').install(parsers)
-
   ---@param buf integer
   ---@param language string
   local function treesitter_try_attach(buf, language)
@@ -928,7 +1008,6 @@ do
     if has_indent_query then vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()" end
   end
 
-  local available_parsers = require('nvim-treesitter').get_available()
   vim.api.nvim_create_autocmd('FileType', {
     callback = function(args)
       local buf, filetype = args.buf, args.match
@@ -941,11 +1020,9 @@ do
       if vim.tbl_contains(installed_parsers, language) then
         -- Enable the parser if it is already installed
         treesitter_try_attach(buf, language)
-      elseif vim.tbl_contains(available_parsers, language) then
-        -- If a parser is available in `nvim-treesitter`, auto-install it and enable it after the installation is done
-        require('nvim-treesitter').install(language):await(function() treesitter_try_attach(buf, language) end)
       else
-        -- Try to enable treesitter features in case the parser exists but is not available from `nvim-treesitter`
+        -- Do not install parsers while opening a file. This can block input
+        -- and keep Neovim alive after :wq. Install missing parsers manually.
         treesitter_try_attach(buf, language)
       end
     end,
