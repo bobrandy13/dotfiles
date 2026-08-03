@@ -426,11 +426,15 @@ do
   -- Load the colorscheme here.
   -- Like many other themes, this one has different styles, and you could load
   -- any other, such as 'tokyonight-storm', 'tokyonight-moon', or 'tokyonight-day'.
-  vim.cmd.colorscheme 'oxocarbon'
+  vim.cmd.colorscheme 'edge'
 
   -- Highlight todo, notes, etc in comments
   vim.pack.add { gh 'folke/todo-comments.nvim' }
   require('todo-comments').setup { signs = false }
+
+  -- In-editor markdown preview/rendering
+  vim.pack.add { gh 'OXY2DEV/markview.nvim' }
+  require('markview').setup()
 
   -- [[ mini.nvim ]]
   --  A collection of various small independent plugins/modules
